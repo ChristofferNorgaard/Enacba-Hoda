@@ -1,6 +1,7 @@
 module ft
     implicit none
     real(8), parameter :: PI = 4.d0*DATAN(1.D0)
+    complex(kind=8), parameter :: i_unit = (0.0d0, 1.0d0)
 
 contains
 
@@ -83,24 +84,40 @@ contains
         
     end function fft
 
-    recursive function ifft(f_k, N) result(f_n)
-        implicit none
+    function ifft(input_array, N) result(output_array)
+        complex(kind=8), intent(in) :: input_array(:)
+        complex(kind=8) :: output_array(size(input_array))
+        integer :: N
+
+        ! 1. Robust Power of 2 check (using bitwise logic)
+        if (iand(N, N - 1) /= 0) then
+            print *, "Error: IFFT requires N to be a power of 2"
+            stop
+        end if
+
+        ! 2. Call the recursive kernel
+        output_array = ifft_recursive_kernel(input_array, N)
+
+        ! 3. Apply Scaling ONCE at the top level
+        output_array = output_array / real(N, kind=8)
+
+    end function ifft
+
+    ! Private recursive kernel (Does NOT scale)
+    recursive function ifft_recursive_kernel(f_k, N) result(f_n)
         integer, intent(in) :: N
         complex(kind=8), intent(in) :: f_k(N)
         complex(kind=8) :: f_n(N)
-        complex(kind=8), allocatable :: f_even(:), f_odd(:), FF_even(:), FF_odd(:)
-        complex(kind=8), parameter :: i_unit = (0.0d0, 1.0d0)
+        
+        complex(kind=8), allocatable :: f_even(:), f_odd(:)
+        complex(kind=8), allocatable :: FF_even(:), FF_odd(:)
         complex(kind=8) :: w
         integer :: k, half_N
         
+        ! Base case
         if (N == 1) then
             f_n(1) = f_k(1)
             return
-        end if
-        
-        if (mod(N, 2) /= 0) then
-            print *, "Error: IFFT requires N to be a power of 2"
-            stop
         end if
         
         half_N = N / 2
@@ -108,27 +125,28 @@ contains
         allocate(f_even(half_N), f_odd(half_N))
         allocate(FF_even(half_N), FF_odd(half_N))
         
+        ! Split inputs
         do k = 1, half_N
             f_even(k) = f_k(2*k - 1)
-            f_odd(k) = f_k(2*k)
+            f_odd(k)  = f_k(2*k)
         end do
         
-        FF_even = ifft(f_even, half_N)
-        FF_odd = ifft(f_odd, half_N)
+        ! Recursive calls
+        FF_even = ifft_recursive_kernel(f_even, half_N)
+        FF_odd  = ifft_recursive_kernel(f_odd, half_N)
         
+        ! Recombine (Butterfly)
         do k = 1, half_N
-            w = exp(2.0d0*PI*i_unit*(k-1)/N)
-            f_n(k) = FF_even(k) + w * FF_odd(k)
+            ! Fixed: PI is now defined
+            w = exp(2.0_8 * PI * i_unit * (k - 1) / N)
+            f_n(k)          = FF_even(k) + w * FF_odd(k)
             f_n(k + half_N) = FF_even(k) - w * FF_odd(k)
         end do
         
-        if (N == size(f_k)) then
-            f_n = f_n / N
-        end if
-        
+        ! Cleanup
         deallocate(f_even, f_odd, FF_even, FF_odd)
         
-    end function ifft
+    end function ifft_recursive_kernel
 
     ! Cross-correlation using FFT: C(n) = sum_k s1(k) * s2(k+n)
     ! Using convolution theorem: corr(s1, s2) = IFFT(FFT(s1) * conj(FFT(s2)))
@@ -195,14 +213,11 @@ contains
         ! Copy data and zero-pad
         do i = 1, N
             s_ext(i) = cmplx(s(i), 0.0d0, kind=8)
-        end do
-        do i = N+1, N_ext
-            s_ext(i) = cmplx(0.0d0, 0.0d0, kind=8)
+            s_ext(i+N) = cmplx(0.0d0, 0.0d0, kind=8)
         end do
         
         ! FFT of signal
         S_fft = fft(s_ext, N_ext)
-        
         ! Multiply: S * conj(S) = |S|^2
         do i = 1, N_ext
             A_fft(i) = S_fft(i) * conjg(S_fft(i))
@@ -213,7 +228,7 @@ contains
         
         ! Extract first N points and normalize by 1/N
         do i = 1, N
-            acorr(i) = real(s_ext(i)) / N
+            acorr(i) = real(s_ext(i)) / (N - i)
         end do
         
         deallocate(s_ext, S_fft, A_fft)
@@ -251,7 +266,7 @@ contains
             do k = 0, N-nn-1
                 acorr(nn+1) = acorr(nn+1) + s(k+1) * s(k+nn+1)
             end do
-            acorr(nn+1) = acorr(nn+1) / N
+            acorr(nn+1) = acorr(nn+1) / (N-nn)
         end do
         
     end function autocorrelation_direct

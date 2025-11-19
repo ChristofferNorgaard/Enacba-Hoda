@@ -1,4 +1,4 @@
-# Compiler settings
+#dft_times(j)/fft_times(j) Compiler settings
 FC = gfortran
 FFLAGS = -O3 -march=native -ffast-math -Wall
 DEBUG_FLAGS = -g -O0 -Wall -Wextra -fcheck=all -fbacktrace
@@ -18,7 +18,7 @@ MOD_SRC  = $(addprefix $(SRC_DIR)/, $(addsuffix .f90, $(MODULES)))
 MOD_OBJ  = $(addprefix $(OBJ_DIR)/, $(addsuffix .o, $(MODULES)))
 
 # Test programs
-TESTS = test_gaussian test_correlation
+TESTS = test_speed test_autocorrelation test_alpha test_owls test_owls_auto test_correlation test_grid
 TEST_BINS = $(addprefix $(BIN_DIR)/, $(TESTS))
 
 # Gnuplot
@@ -75,7 +75,7 @@ plot: run
 
 # Generate specific plot
 .PHONY: plot-%
-plot-%: run-%
+plot-%: 
 	@echo "Generating plot for $*..."
 	@cd $(DATA_DIR)/$* && $(GNUPLOT) ../../$(SCRIPT_DIR)/plot_$*.gp
 
