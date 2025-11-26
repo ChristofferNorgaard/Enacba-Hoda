@@ -13,13 +13,13 @@ FIG_DIR = figures
 SCRIPT_DIR = scripts
 
 # Module and object files
-MODULES = ft_module wav_module
+MODULES = diff_module
 MOD_SRC  = $(addprefix $(SRC_DIR)/, $(addsuffix .f90, $(MODULES)))
 MOD_OBJ  = $(addprefix $(OBJ_DIR)/, $(addsuffix .o, $(MODULES)))
 
 # Test programs
-TESTS = test_speed test_autocorrelation test_alpha test_owls test_owls_auto test_correlation test_grid
-TEST_BINS = $(addprefix $(BIN_DIR)/, $(TESTS))
+TESTS = test_simperror test_stability test_speed
+EST_BINS = $(addprefix $(BIN_DIR)/, $(TESTS))
 
 # Gnuplot
 GNUPLOT = gnuplot

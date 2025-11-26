@@ -1,0 +1,19 @@
+# Compiled files
+*.o
+*.mod
+bin/
+obj/
+
+# Data and figures (optional - remove if you want to track them)
+data/
+figures/
+
+# Editor files
+*.swp
+*~
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db

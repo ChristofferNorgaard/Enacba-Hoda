@@ -1,97 +1,197 @@
-program dft_test 
-    use ft 
+program execution_time_analysis
+    use diff
     implicit none
-    integer :: N, i, nfreq, npoints, j
-    real(8), allocatable :: x(:), y(:), k_vals(:), y_reconstructed(:)
-    complex(kind=8), allocatable :: f_k(:), f_n_back(:)
-    real(8) :: mu, sigma, L, error
-    real(8), allocatable :: freqs(:), amplitudes(:)
-    integer, allocatable :: N_values(:)
-    real(8), allocatable :: times(:)
-    real(8) :: t_start, t_end
-    integer :: nruns
-    real(8) :: t1, t2, max_error
-    real(8), allocatable :: times_fft(:), errors(:), dft_times(:), dft_times_std(:)
-    real(8), allocatable :: fft_times(:), fft_times_std(:), fft_runs_times(:)
-    complex(kind=8), allocatable :: f_k_dft(:), f_k_fft(:)
-
-    ! ========================================
-    ! Test: FFT vs DFT Benchmark with Error Analysis
-    ! ========================================
-    print *, "Test: FFT vs DFT Benchmark"
-
-    npoints = 12
-    allocate(N_values(npoints), times(npoints))
-    allocate(times_fft(npoints), errors(npoints), dft_times(npoints))
-    allocate(fft_times(npoints), dft_times_std(npoints), fft_times_std(npoints))
-
-    ! Only powers of 2 for FFT
-    N_values = [2, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192]
-    nruns = 50  ! Multiple runs for better timing estimates
-
-    allocate(fft_runs_times(nruns))
-    print *, "Running benchmarks (", nruns, "runs per size)..."
-    print *, ""
-
-    do j = 1, npoints
-        N = N_values(j)
-        allocate(x(N), y(N), f_k(N), f_k_dft(N), f_k_fft(N))
+    
+    integer, parameter :: nsteps = 8
+    real(8) :: k, T_zun, T0_1, T0_2
+    real(8) :: h_values(nsteps), t_end
+    real(8) :: time_euler_1(nsteps), time_euler_2(nsteps)
+    real(8) :: time_heun_1(nsteps), time_heun_2(nsteps)
+    real(8) :: time_midpoint_1(nsteps), time_midpoint_2(nsteps)
+    real(8) :: time_rk4_1(nsteps), time_rk4_2(nsteps)
+    real(8) :: time_pc4_1(nsteps), time_pc4_2(nsteps)
+    real(8) :: time_rkf_1(nsteps), time_rkf_2(nsteps)
+    real(8) :: error_euler_1(nsteps), error_euler_2(nsteps)
+    real(8) :: error_heun_1(nsteps), error_heun_2(nsteps)
+    real(8) :: error_midpoint_1(nsteps), error_midpoint_2(nsteps)
+    real(8) :: error_rk4_1(nsteps), error_rk4_2(nsteps)
+    real(8) :: error_pc4_1(nsteps), error_pc4_2(nsteps)
+    real(8) :: error_rkf_1(nsteps), error_rkf_2(nsteps)
+    integer :: i, nt, npts
+    real(8), allocatable :: t(:), x(:), x_exact(:), t_rkf(:), x_rkf(:)
+    real(8) :: tol_values(nsteps)
+    real(8) :: start_time, end_time
+    
+    ! Parameters
+    k = 0.1d0
+    T_zun = -5.0d0
+    T0_1 = 21.0d0
+    T0_2 = -15.0d0
+    t_end = 500.0d0
+    
+    ! Step sizes for fixed methods
+    h_values = [10.0d0, 5.0d0, 2.5d0, 1.25d0, 0.625d0, 0.3125d0, 0.15625d0, 0.078125d0]
+    
+    ! Tolerances for adaptive method
+    call logspace(1.0d-1, 1.0d-6, nsteps, tol_values)
+    
+    ! Fixed step methods
+    do i = 1, nsteps
+        nt = int(t_end / h_values(i)) + 1
+        allocate(t(nt), x(nt), x_exact(nt))
+        call linspace(0.0d0, t_end, nt, t)
         
-        ! Create test signal
-        call gaussian_distribution(x, y, N, 0.0d0, 1.0d0)
+        ! Case 1: T0 = 21
+        call cpu_time(start_time)
+        call euler(temp_deriv, T0_1, t, nt, x)
+        call cpu_time(end_time)
+        time_euler_1(i) = end_time - start_time
+        call exact_solution(t, nt, x_exact, T0_1)
+        error_euler_1(i) = maxval(abs(x - x_exact))
         
-        ! Convert to complex for FFT
-        do i = 1, N
-            f_k(i) = cmplx(y(i), 0.0d0, kind=8)
-        end do
+        call cpu_time(start_time)
+        call heun(temp_deriv, T0_1, t, nt, x)
+        call cpu_time(end_time)
+        time_heun_1(i) = end_time - start_time
+        error_heun_1(i) = maxval(abs(x - x_exact))
         
-        ! Benchmark DFT (average over multiple runs)
-        dft_times(j) = 0.0d0
-        do i = 1, nruns
-            call cpu_time(t1)
-            f_k_dft = dft(y, N)
-            call cpu_time(t2)
-            dft_times(j) = dft_times(j) + (t2 - t1)
-            fft_runs_times(i) = (t2 - t1)
-        end do
-        dft_times(j) = dft_times(j) / nruns
-        dft_times_std(j) = SQRT( SUM((fft_runs_times - dft_times(j))**2) / REAL(SIZE(fft_runs_times)) )
+        call cpu_time(start_time)
+        call midpoint(temp_deriv, T0_1, t, nt, x)
+        call cpu_time(end_time)
+        time_midpoint_1(i) = end_time - start_time
+        error_midpoint_1(i) = maxval(abs(x - x_exact))
         
-        ! Benchmark FFT (average over multiple runs)
-        fft_times(j) = 0.0d0
-        do i = 1, nruns
-            call cpu_time(t1)
-            f_k_fft = fft(f_k, N)
-            call cpu_time(t2)
-            fft_times(j) = fft_times(j) + (t2 - t1)
-            fft_runs_times(i) = (t2 - t1)
-        end do
-        fft_times(j) = fft_times(j) / nruns
-        fft_times_std(j) = SQRT( SUM((fft_runs_times - fft_times(j))**2) / REAL(SIZE(fft_runs_times)) )
+        call cpu_time(start_time)
+        call rku4(temp_deriv, T0_1, t, nt, x)
+        call cpu_time(end_time)
+        time_rk4_1(i) = end_time - start_time
+        error_rk4_1(i) = maxval(abs(x - x_exact))
         
-        ! Calculate maximum absolute error between DFT and FFT
-        max_error = 0.0d0
-        do i = 1, N
-            max_error = max(max_error, abs(f_k_dft(i) - f_k_fft(i)))
-        end do
-        errors(j) = max_error
+        call cpu_time(start_time)
+        call pc4(temp_deriv, T0_1, t, nt, x)
+        call cpu_time(end_time)
+        time_pc4_1(i) = end_time - start_time
+        error_pc4_1(i) = maxval(abs(x - x_exact))
         
-        print *, "N =", N
-        print *, "  DFT time:", dft_times(j), "s"
-        print *, "  DFT time std:", dft_times_std(j), "s"
-        print *, "  FFT time:", fft_times(j), "s"
-        print *, "  FFT time std:", fft_times_std(j), "s"
-        print *, "  Speedup:", dft_times(j)/fft_times(j), "x"
-        print *, "  Max error:", max_error
-        print *, ""
+        ! Case 2: T0 = -15
+        call cpu_time(start_time)
+        call euler(temp_deriv, T0_2, t, nt, x)
+        call cpu_time(end_time)
+        time_euler_2(i) = end_time - start_time
+        call exact_solution(t, nt, x_exact, T0_2)
+        error_euler_2(i) = maxval(abs(x - x_exact))
         
-        deallocate(x, y, f_k, f_k_dft, f_k_fft)
+        call cpu_time(start_time)
+        call heun(temp_deriv, T0_2, t, nt, x)
+        call cpu_time(end_time)
+        time_heun_2(i) = end_time - start_time
+        error_heun_2(i) = maxval(abs(x - x_exact))
+        
+        call cpu_time(start_time)
+        call midpoint(temp_deriv, T0_2, t, nt, x)
+        call cpu_time(end_time)
+        time_midpoint_2(i) = end_time - start_time
+        error_midpoint_2(i) = maxval(abs(x - x_exact))
+        
+        call cpu_time(start_time)
+        call rku4(temp_deriv, T0_2, t, nt, x)
+        call cpu_time(end_time)
+        time_rk4_2(i) = end_time - start_time
+        error_rk4_2(i) = maxval(abs(x - x_exact))
+        
+        call cpu_time(start_time)
+        call pc4(temp_deriv, T0_2, t, nt, x)
+        call cpu_time(end_time)
+        time_pc4_2(i) = end_time - start_time
+        error_pc4_2(i) = maxval(abs(x - x_exact))
+        
+        deallocate(t, x, x_exact)
     end do
-
-    open(unit=10, file="speed.dat")
-    do i = 1, npoints 
-        write(10, *) N_values(i), dft_times(i), dft_times_std(i), fft_times(i), fft_times_std(i), dft_times(i)/fft_times(i)
+    
+    ! Adaptive method (RKF)
+    do i = 1, nsteps
+        ! Case 1: T0 = 21
+        call cpu_time(start_time)
+        call rkf(temp_deriv, 0.0d0, t_end, T0_1, tol_values(i), 10.0d0, 1.0d-6, t_rkf, x_rkf, npts)
+        call cpu_time(end_time)
+        time_rkf_1(i) = end_time - start_time
+        allocate(x_exact(npts))
+        call exact_solution(t_rkf, npts, x_exact, T0_1)
+        error_rkf_1(i) = maxval(abs(x_rkf - x_exact))
+        deallocate(t_rkf, x_rkf, x_exact)
+        
+        ! Case 2: T0 = -15
+        call cpu_time(start_time)
+        call rkf(temp_deriv, 0.0d0, t_end, T0_2, tol_values(i), 10.0d0, 1.0d-6, t_rkf, x_rkf, npts)
+        call cpu_time(end_time)
+        time_rkf_2(i) = end_time - start_time
+        allocate(x_exact(npts))
+        call exact_solution(t_rkf, npts, x_exact, T0_2)
+        error_rkf_2(i) = maxval(abs(x_rkf - x_exact))
+        deallocate(t_rkf, x_rkf, x_exact)
+    end do
+    
+    ! Write results for T0 = 21
+    open(unit=10, file='time_vs_error_T0_21.dat', status='replace')
+    write(10, *) '# time_euler error_euler time_heun error_heun time_midpoint error_midpoint time_rk4 error_rk4 time_pc4 error_pc4 time_rkf error_rkf'
+    do i = 1, nsteps
+        write(10, *) time_euler_1(i), error_euler_1(i), time_heun_1(i), error_heun_1(i), &
+                     time_midpoint_1(i), error_midpoint_1(i), time_rk4_1(i), error_rk4_1(i), &
+                     time_pc4_1(i), error_pc4_1(i), time_rkf_1(i), error_rkf_1(i)
     end do
     close(10)
-    deallocate(N_values, times, times_fft, errors, dft_times, fft_times) 
-end program dft_test
+    
+    ! Write results for T0 = -15
+    open(unit=11, file='time_vs_error_T0_-15.dat', status='replace')
+    write(11, *) '# time_euler error_euler time_heun error_heun time_midpoint error_midpoint time_rk4 error_rk4 time_pc4 error_pc4 time_rkf error_rkf'
+    do i = 1, nsteps
+        write(11, *) time_euler_2(i), error_euler_2(i), time_heun_2(i), error_heun_2(i), &
+                     time_midpoint_2(i), error_midpoint_2(i), time_rk4_2(i), error_rk4_2(i), &
+                     time_pc4_2(i), error_pc4_2(i), time_rkf_2(i), error_rkf_2(i)
+    end do
+    close(11)
+    
+contains
+
+    function temp_deriv(T, tt) result(dTdt)
+        real(8) :: dTdt
+        real(8), intent(in) :: T, tt
+        dTdt = -k * (T - T_zun)
+    end function temp_deriv
+    
+    subroutine exact_solution(t, n, T_exact, T0)
+        integer, intent(in) :: n
+        real(8), intent(in) :: t(n), T0
+        real(8), intent(out) :: T_exact(n)
+        integer :: j
+        do j = 1, n
+            T_exact(j) = T_zun + exp(-k * t(j)) * (T0 - T_zun)
+        end do
+    end subroutine exact_solution
+    
+    subroutine linspace(a, b, n, arr)
+        real(8), intent(in) :: a, b
+        integer, intent(in) :: n
+        real(8), intent(out) :: arr(n)
+        integer :: j
+        do j = 1, n
+            arr(j) = a + (b - a) * (j - 1) / (n - 1)
+        end do
+    end subroutine linspace
+    
+    subroutine logspace(a, b, n, arr)
+        real(8), intent(in) :: a, b
+        integer, intent(in) :: n
+        real(8), intent(out) :: arr(n)
+        integer :: j
+        real(8) :: log_a, log_b
+        
+        log_a = log10(a)
+        log_b = log10(b)
+        
+        do j = 1, n
+            arr(j) = 10.0d0**(log_a + (log_b - log_a) * (j - 1) / (n - 1))
+        end do
+    end subroutine logspace
+
+end program execution_time_analysis
